@@ -1,0 +1,60 @@
+# cs.minhnguyenle.work — Gateway API HTTPRoute (migrated from IngressRoute 2026-12-12)
+#   /api/*  → api:5000 (SSE chat, uploads, CRUD)
+#   /*      → frontend:3000 (SvelteKit node server)
+#
+# Rule order does not decide precedence in Gateway API: the longest matching path
+# prefix wins, so /api still reaches the api service exactly as before.
+#
+# TLS: terminated at the cluster Gateway listener (Gateway kube-system/traefik,
+# sectionName websecure) using the cert-manager wildcard cert. No cert is referenced
+# here on purpose — per-namespace copies never renew and once served an expired cert.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: continue-story
+  namespace: continue-story
+spec:
+  parentRefs:
+    - name: traefik
+      namespace: kube-system
+      sectionName: websecure
+      kind: Gateway
+  hostnames:
+    - cs.minhnguyenle.work
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: strip-auth
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: authelia-forwardauth
+      backendRefs:
+        - name: api
+          port: 5000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: strip-auth
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: authelia-forwardauth
+      backendRefs:
+        - name: frontend
+          port: 3000
