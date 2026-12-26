@@ -110,16 +110,19 @@ public class AgentService : IAgentService
             if (kind == "end") break;
             if (kind != "value") continue;
 
-            if (assistantBaseline < 0) assistantBaseline = assistantCount;
-
             if (!submitted)
             {
+                // The first value frame is the watch's opening snapshot, taken before
+                // this prompt is submitted. It can still carry a previous run's
+                // runFailure; do not classify it as this run's outcome.
+                assistantBaseline = assistantCount;
                 await SubmitInputAsync(sessionId, message, ct);
                 submitted = true;
+                continue;
             }
 
             if (hasRun) sawRun = true;
-            if (failed || (sawRun && !hasRun) || (submitted && assistantCount > assistantBaseline && !hasRun))
+            if (failed || (sawRun && !hasRun) || (assistantCount > assistantBaseline && !hasRun))
                 done = true;
         }
     }
