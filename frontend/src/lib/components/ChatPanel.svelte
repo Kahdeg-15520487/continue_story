@@ -15,6 +15,7 @@
     onResponseDone,
     mode = 'book',
     onClose,
+    visible = true,
   }: {
     slug: string;
     activeChapterId?: string | null;
@@ -22,6 +23,7 @@
     onResponseDone?: () => void;
     mode?: 'book' | 'knowledge';
     onClose?: () => void;
+    visible?: boolean;
   } = $props();
 
   const transcriptSlug = mode === 'knowledge' ? '__shared__' : slug;
@@ -441,8 +443,9 @@
     const _items = view?.items;
     const _live = liveContent;
     const _pending = pendingUser;
+    const _visible = visible;
     const el = chatContainer;
-    if (el && stickToBottom) el.scrollTop = el.scrollHeight;
+    if (_visible && el && stickToBottom) el.scrollTop = el.scrollHeight;
   });
 </script>
 

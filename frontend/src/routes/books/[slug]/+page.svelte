@@ -21,6 +21,7 @@
   let error = $state('');
   let isEditing = $state(false);
   let showChat = $state(false);
+  let chatMounted = $state(false);
   let showLore = $state(false);
   type MobileView = 'write' | 'chapters' | 'wiki' | 'chat';
   let mobileView = $state<MobileView>('write');
@@ -132,6 +133,12 @@
 
   $effect(() => {
     if (mobileView === 'chapters' && sidebarCollapsed) mobileView = 'write';
+  });
+
+  // Keep the chat panel mounted once opened so switching tabs (or hiding the
+  // panel) does not cancel an in-flight stream or lose live progress.
+  $effect(() => {
+    if (showChat) chatMounted = true;
   });
 
   $effect(() => {
@@ -797,10 +804,10 @@
         </div>
       {/if}
 
-      {#if showChat}
-        <div class="resize-handle" role="separator" aria-orientation="vertical" tabindex="0" onmousedown={startResize('chat')} onkeydown={resizeKeydown('chat')}></div>
-        <div class="side-panel" style="width: {chatWidth}px; min-width: {chatWidth}px;">
-          <ChatPanel {slug} {activeChapterId} onEditDone={handleChatEditDone} onResponseDone={handleResponseDone} onClose={() => setView('write')} />
+      {#if chatMounted}
+        <div class="resize-handle" class:hidden-panel={!showChat} role="separator" aria-orientation="vertical" tabindex="0" onmousedown={startResize('chat')} onkeydown={resizeKeydown('chat')}></div>
+        <div class="side-panel" class:hidden-panel={!showChat} style="width: {chatWidth}px; min-width: {chatWidth}px;">
+          <ChatPanel {slug} {activeChapterId} onEditDone={handleChatEditDone} onResponseDone={handleResponseDone} onClose={() => setView('write')} visible={showChat} />
         </div>
       {/if}
     </div>
@@ -1170,6 +1177,10 @@
     border-left: 1px solid var(--border);
     background: var(--bg-secondary);
     overflow-y: auto;
+  }
+
+  .hidden-panel {
+    display: none !important;
   }
 
   .lore-banner {
