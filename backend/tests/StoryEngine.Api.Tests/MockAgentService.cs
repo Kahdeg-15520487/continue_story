@@ -51,6 +51,12 @@ public class MockAgentService : IAgentService
         yield return "event: message_end\ndata: {\"message\":{\"usage\":{\"output_tokens\":10}}}\n\n";
     }
 
+    public async IAsyncEnumerable<string> WatchSessionAsync(string sessionId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await Task.CompletedTask;
+        yield break;
+    }
+
     public Task KillSessionAsync(string sessionId, CancellationToken ct = default)
     {
         KilledSessions.Add(sessionId);
