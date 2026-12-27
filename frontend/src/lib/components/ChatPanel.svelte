@@ -253,6 +253,67 @@
     void send(prompt);
   }
 
+  function applyTranscript(merged: TranscriptView) {
+    view = merged;
+    if (pendingUser) {
+      const found = merged.items.some((item: any) =>
+        item.kind === 'entry' &&
+        item.entry.kind === 'pi.user' &&
+        userText(item.entry).trim() === pendingUser.trim(),
+      );
+      if (found) pendingUser = '';
+    }
+  }
+
+  function applyLive(next: any) {
+    live = next;
+  }
+
+  async function resumeActiveRun() {
+    if (mode !== 'book' || streaming) return;
+    let attached = false;
+    let controller: AbortController | null = null;
+    controller = api.watchChat(
+      slug,
+      () => {
+        if (!attached || !streaming) return;
+        attached = false;
+        recovering = false;
+        reconnecting = false;
+        streaming = false;
+        live = null;
+        abortController = null;
+        pendingUser = '';
+        onResponseDone?.();
+        void loadTranscript();
+      },
+      (err) => {
+        if (attached) chatError = err;
+      },
+      {
+        transcript,
+        onTranscript: applyTranscript,
+        onLive: applyLive,
+        onActive: () => {
+          if (streaming) {
+            controller?.abort();
+            return;
+          }
+          attached = true;
+          recovering = false;
+          reconnecting = false;
+          streaming = true;
+          stickToBottom = true;
+          abortController = controller;
+          requestAnimationFrame(() => {
+            if (chatContainer && stickToBottom) chatContainer.scrollTop = chatContainer.scrollHeight;
+          });
+        },
+        onIdle: () => {},
+      },
+    );
+  }
+
   async function send(textOverride?: string) {
     const msg = (textOverride ?? input).trim();
     if (!msg || streaming) return;
@@ -267,18 +328,8 @@
       if (chatContainer) chatContainer.scrollTop = chatContainer.scrollHeight;
     });
 
-    const onTranscript = (merged: TranscriptView) => {
-      view = merged;
-      if (pendingUser) {
-        const found = merged.items.some((item: any) =>
-          item.kind === 'entry' &&
-          item.entry.kind === 'pi.user' &&
-          userText(item.entry).trim() === pendingUser.trim(),
-        );
-        if (found) pendingUser = '';
-      }
-    };
-    const onLive = (next: any) => { live = next; };
+    const onTranscript = applyTranscript;
+    const onLive = applyLive;
     const onDone = () => {
       if (recovering) return;
       streaming = false;
@@ -488,6 +539,9 @@
     }
 
     await loadTranscript();
+    if (mode === 'book') {
+      void resumeActiveRun();
+    }
 
     if (mode === 'book') {
       try {

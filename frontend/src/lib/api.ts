@@ -259,7 +259,13 @@ export const api = {
     bookSlug: string,
     onDone: () => void,
     onError: (err: string) => void,
-    options?: { transcript?: ConversationTranscript; onTranscript?: (view: TranscriptView) => void; onLive?: (live: any) => void },
+    options?: {
+      transcript?: ConversationTranscript;
+      onTranscript?: (view: TranscriptView) => void;
+      onLive?: (live: any) => void;
+      onActive?: () => void;
+      onIdle?: () => void;
+    },
   ): AbortController {
     const controller = new AbortController();
     const transcript = options?.transcript ?? createTranscript(bookSlug);
@@ -291,13 +297,25 @@ export const api = {
           return;
         }
         await readSse(res, (evt) => {
-          adapter.handle(evt);
           if (evt?.kind === 'value' && firstValue) {
             firstValue = false;
-            // The watch's opening snapshot: if no run is active anymore the turn
+            const hasRun = Boolean(evt.value?.docs?.['pi.live']?.run);
+            if (hasRun) {
+              options?.onActive?.();
+            } else if (options?.onIdle) {
+              // Passive probe on mount: nothing is running, close quietly.
+              finished = true;
+              controller.abort();
+              options.onIdle();
+              return;
+            }
+            adapter.handle(evt);
+            // For recovery, an opening snapshot without a run means the turn
             // already settled, so loading the transcript is the recovery.
-            if (!evt.value?.docs?.['pi.live']?.run) finish();
+            if (!hasRun) finish();
+            return;
           }
+          adapter.handle(evt);
         });
         finish();
       })
