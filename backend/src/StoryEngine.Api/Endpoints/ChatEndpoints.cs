@@ -30,7 +30,8 @@ public static class ChatEndpoints
 
             var response = ctx.Response;
             response.ContentType = "text/event-stream";
-            response.Headers.Append("Cache-Control", "no-cache");
+            response.Headers.Append("Cache-Control", "no-cache, no-transform");
+            response.Headers.Append("X-Accel-Buffering", "no");
             response.Headers.Append("Connection", "keep-alive");
 
             var libraryPath = config.GetValue<string>("Library:Path") ?? "/library";
@@ -328,6 +329,41 @@ public static class ChatEndpoints
 
             var lastMsg = await agentService.AbortSessionAsync(active.Id, ct);
             return Results.Ok(new { aborted = true, lastUserMessage = lastMsg });
+        });
+
+        // Reconnect to the durable conversation watch without submitting input.
+        // The client uses this to recover a live turn after a dropped SSE stream.
+        app.MapGet("/api/books/{slug}/chat/stream", async (
+            string slug,
+            IAgentService agentService,
+            HttpContext ctx,
+            CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(slug) || slug.Contains("..") || slug.Contains('/') || slug.Contains('\\'))
+            {
+                ctx.Response.StatusCode = 400;
+                await ctx.Response.WriteAsJsonAsync(new { error = "Invalid book slug" }, ct);
+                return;
+            }
+
+            var response = ctx.Response;
+            response.ContentType = "text/event-stream";
+            response.Headers.Append("Cache-Control", "no-cache, no-transform");
+            response.Headers.Append("X-Accel-Buffering", "no");
+
+            var sessionId = await agentService.EnsureSessionAsync(slug, ct);
+            try
+            {
+                await foreach (var evt in agentService.WatchSessionAsync(sessionId, ct))
+                {
+                    await response.WriteAsync($"data: {evt}\n\n", ct);
+                    await response.Body.FlushAsync(ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Client disconnected or aborted.
+            }
         });
 
         // Durable transcript page (used by ConversationTranscript on the client).

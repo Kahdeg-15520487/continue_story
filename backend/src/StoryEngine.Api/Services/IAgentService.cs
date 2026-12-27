@@ -26,6 +26,11 @@ public interface IAgentService
     IAsyncEnumerable<string> StreamPromptAsync(string sessionId, string message, CancellationToken ct = default);
 
     /// <summary>
+    /// Attach to the durable conversation stream without submitting input.
+    /// </summary>
+    IAsyncEnumerable<string> WatchSessionAsync(string sessionId, CancellationToken ct = default);
+
+    /// <summary>
     /// Unmap a conversation (the transcript remains in durable storage).
     /// </summary>
     Task KillSessionAsync(string sessionId, CancellationToken ct = default);

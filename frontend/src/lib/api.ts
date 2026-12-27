@@ -196,7 +196,7 @@ export const api = {
     message: string,
     onChunk: (data: string) => void,
     onDone: () => void,
-    onError?: (err: string) => void,
+    onError?: (err: string, recoverable?: boolean) => void,
     onThinking?: (text: string) => void,
     onToolStart?: (toolName: string, args: any) => void,
     onToolEnd?: (toolName: string, result: any, isError: boolean) => void,
@@ -240,7 +240,7 @@ export const api = {
       .then(async (res) => {
         if (!res.ok) {
           const err = await res.json().catch(() => ({ error: res.statusText }));
-          onError?.(err.error || `HTTP ${res.status}`);
+          onError?.(err.error || `HTTP ${res.status}`, false);
           done();
           return;
         }
@@ -248,8 +248,62 @@ export const api = {
         done();
       })
       .catch((err) => {
-        if (err.name !== 'AbortError') onError?.(err.message || 'Network error');
+        if (err.name !== 'AbortError') onError?.(err.message || 'Network error', true);
         done();
+      });
+    return controller;
+  },
+
+  // Re-attach to an in-flight durable turn after the POST stream dropped.
+  watchChat(
+    bookSlug: string,
+    onDone: () => void,
+    onError: (err: string) => void,
+    options?: { transcript?: ConversationTranscript; onTranscript?: (view: TranscriptView) => void; onLive?: (live: any) => void },
+  ): AbortController {
+    const controller = new AbortController();
+    const transcript = options?.transcript ?? createTranscript(bookSlug);
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      controller.abort();
+      onDone();
+    };
+    const adapter = new StreamAdapter({
+      onChunk: () => {},
+      onThinking: () => {},
+      onError: (err) => onError(err),
+      onDone: finish,
+      onView: (view) => {
+        const merged = transcript.merge(view);
+        options?.onTranscript?.(merged);
+        options?.onLive?.(view.docs?.['pi.live'] ?? null);
+      },
+    });
+    let firstValue = true;
+    fetch(`${BASE}/books/${encodeURIComponent(bookSlug)}/chat/stream`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: res.statusText }));
+          onError(err.error || `HTTP ${res.status}`);
+          finish();
+          return;
+        }
+        await readSse(res, (evt) => {
+          adapter.handle(evt);
+          if (evt?.kind === 'value' && firstValue) {
+            firstValue = false;
+            // The watch's opening snapshot: if no run is active anymore the turn
+            // already settled, so loading the transcript is the recovery.
+            if (!evt.value?.docs?.['pi.live']?.run) finish();
+          }
+        });
+        finish();
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') onError(err.message || 'Network error');
+        finish();
       });
     return controller;
   },

@@ -34,6 +34,8 @@
   let pendingUser = $state('');
   let loaded = $state(false);
   let streaming = $state(false);
+  let recovering = $state(false);
+  let reconnecting = $state(false);
   let input = $state('');
   let chatError = $state('');
   let chatContainer: HTMLDivElement;
@@ -278,16 +280,72 @@
     };
     const onLive = (next: any) => { live = next; };
     const onDone = () => {
+      if (recovering) return;
       streaming = false;
+      reconnecting = false;
       live = null;
       pendingUser = '';
       abortController = null;
       onResponseDone?.();
       void loadTranscript();
     };
-    const onError = (err: string) => {
+    const finishRecovery = () => {
+      if (!recovering) return;
+      recovering = false;
+      reconnecting = false;
+      streaming = false;
+      live = null;
+      abortController = null;
+      pendingUser = '';
+      onResponseDone?.();
+      void loadTranscript();
+    };
+    const recoverStream = async () => {
+      if (mode === 'knowledge' || recovering) return;
+      recovering = true;
+      reconnecting = true;
+      streaming = true;
+      live = null;
+      chatError = '';
+      try {
+        abortController?.abort();
+        abortController = null;
+        await loadTranscript();
+        if (!recovering) return;
+        let connected = false;
+        const markConnected = () => {
+          if (connected) return;
+          connected = true;
+          reconnecting = false;
+        };
+        abortController = api.watchChat(
+          slug,
+          finishRecovery,
+          (err) => { chatError = err; },
+          {
+            transcript,
+            onTranscript: (merged) => { markConnected(); onTranscript(merged); },
+            onLive: (next) => { markConnected(); onLive(next); },
+          },
+        );
+      } catch (err: any) {
+        chatError = err?.message || 'Network error';
+        recovering = false;
+        reconnecting = false;
+        streaming = false;
+        live = null;
+        abortController = null;
+        void loadTranscript();
+      }
+    };
+    const onError = (err: string, recoverable?: boolean) => {
+      if (mode === 'book' && recoverable) {
+        void recoverStream();
+        return;
+      }
       chatError = err;
       streaming = false;
+      reconnecting = false;
       live = null;
       abortController = null;
     };
@@ -337,12 +395,16 @@
       }
       abortController?.abort();
       abortController = null;
+      recovering = false;
+      reconnecting = false;
       streaming = false;
       live = null;
       pendingUser = '';
       await loadTranscript();
     } catch (err: any) {
       chatError = err.message || 'Failed to stop';
+      recovering = false;
+      reconnecting = false;
       streaming = false;
     }
   }
@@ -364,6 +426,11 @@
 
   async function startNewSession() {
     try {
+      abortController?.abort();
+      abortController = null;
+      recovering = false;
+      reconnecting = false;
+      streaming = false;
       if (mode === 'knowledge') {
         currentSessionId = (await api.createNewKnowledgeChatSession()).sessionId;
       } else {
@@ -604,7 +671,7 @@
 
   <div class="composer-wrap">
     <div class="status-line">
-      {#if streaming}<span class="live">● working</span>{/if}
+      {#if streaming}<span class="live">{reconnecting ? '● reconnecting…' : '● working'}</span>{/if}
       {#if modelSaving}<span>switching model…</span>{/if}
     </div>
     <form class="composer" onsubmit={(e) => { e.preventDefault(); send(); }}>

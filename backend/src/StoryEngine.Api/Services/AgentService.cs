@@ -127,6 +127,35 @@ public class AgentService : IAgentService
         }
     }
 
+    /// <summary>
+    /// Attach to the durable conversation stream without submitting input: yields the
+    /// watch's opening snapshot and subsequent live frames until the caller cancels.
+    /// Used by the web client to recover an interrupted SSE response.
+    /// </summary>
+    public async IAsyncEnumerable<string> WatchSessionAsync(
+        string sessionId,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{_agentBaseUrl}/api/conversations/{sessionId}/stream");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        response.EnsureSuccessStatusCode();
+
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream);
+
+        while (!ct.IsCancellationRequested)
+        {
+            var line = await reader.ReadLineAsync(ct);
+            if (line is null) break;
+            if (line.StartsWith("data: "))
+                yield return line["data: ".Length..];
+        }
+    }
+
     public async Task KillSessionAsync(string sessionId, CancellationToken ct = default)
     {
         try
