@@ -270,11 +270,18 @@ export const api = {
     const controller = new AbortController();
     const transcript = options?.transcript ?? createTranscript(bookSlug);
     let finished = false;
+    let active = false;
     const finish = () => {
       if (finished) return;
       finished = true;
       controller.abort();
       onDone();
+    };
+    const fail = (message: string) => {
+      if (finished) return;
+      finished = true;
+      controller.abort();
+      onError(message);
     };
     const adapter = new StreamAdapter({
       onChunk: () => {},
@@ -292,8 +299,7 @@ export const api = {
       .then(async (res) => {
         if (!res.ok) {
           const err = await res.json().catch(() => ({ error: res.statusText }));
-          onError(err.error || `HTTP ${res.status}`);
-          finish();
+          fail(err.error || `HTTP ${res.status}`);
           return;
         }
         await readSse(res, (evt) => {
@@ -301,6 +307,7 @@ export const api = {
             firstValue = false;
             const hasRun = Boolean(evt.value?.docs?.['pi.live']?.run);
             if (hasRun) {
+              active = true;
               options?.onActive?.();
             } else if (options?.onIdle) {
               // Passive probe on mount: nothing is running, close quietly.
@@ -315,13 +322,25 @@ export const api = {
             if (!hasRun) finish();
             return;
           }
+          if (evt?.kind === 'value' && evt.value?.docs?.['pi.live']?.run) active = true;
           adapter.handle(evt);
         });
-        finish();
+        if (!finished) {
+          if (active) fail('Network error');
+          else if (options?.onIdle) {
+            finished = true;
+            controller.abort();
+            options.onIdle();
+          } else finish();
+        }
       })
       .catch((err) => {
-        if (err.name !== 'AbortError') onError(err.message || 'Network error');
-        finish();
+        if (finished) return;
+        if (err.name === 'AbortError') {
+          finished = true;
+          return;
+        }
+        fail(err.message || 'Network error');
       });
     return controller;
   },

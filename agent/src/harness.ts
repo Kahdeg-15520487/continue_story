@@ -11,6 +11,7 @@ import { KnowledgeExtension } from "./extensions/knowledge.js";
 import { StoryExtension } from "./extensions/story.js";
 import { InvariantsExtension } from "./extensions/invariants.js";
 import { createToolNamesExtension } from "./extensions/tool-names.js";
+import { ToolLimitsExtension } from "./extensions/tool-limits.js";
 import { DURABLE_DB, LIBRARY_ROOT, SHARED_SLUG, durableDir } from "./config.js";
 
 export type DurableHarness = Awaited<ReturnType<typeof Harness.open>>;
@@ -47,6 +48,7 @@ registry.install(StoryExtension);
 registry.install(KnowledgeExtension);
 registry.install(InvariantsExtension);
 registry.install(createToolNamesExtension(registry));
+registry.install(ToolLimitsExtension);
 
 /** Settings are read at every use, so getters keep them live. */
 function liveSettings() {

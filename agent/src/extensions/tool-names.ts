@@ -11,9 +11,12 @@ type ToolSource = { snapshot(): { tools(): Array<{ tool: { name: string } }> } }
  */
 export function normalizeToolName(name: string, known: Set<string>): string {
   if (known.has(name)) return name;
-  for (let dot = name.lastIndexOf("."); dot > 0; dot = name.lastIndexOf(".", dot - 1)) {
-    const candidate = name.slice(dot + 1);
-    if (known.has(candidate)) return candidate;
+  if (!name.includes(".")) return name;
+  // Namespaced forms seen from local models: read.read, namespace.read,
+  // bash.exec (namespace is the tool name, method is invented).
+  const parts = name.split(".").filter(Boolean);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (known.has(parts[i])) return parts[i];
   }
   return name;
 }

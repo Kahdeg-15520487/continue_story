@@ -36,6 +36,8 @@
   let streaming = $state(false);
   let recovering = $state(false);
   let reconnecting = $state(false);
+  let watchGeneration = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let input = $state('');
   let chatError = $state('');
   let chatContainer: HTMLDivElement;
@@ -269,55 +271,116 @@
     live = next;
   }
 
-  async function resumeActiveRun() {
+  function clearRetryTimer() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
+
+  function scheduleRetry(fn: () => void, attempt: number) {
+    clearRetryTimer();
+    const delay = Math.min(1000 * Math.pow(2, Math.min(attempt, 4)), 10000);
+    const generation = watchGeneration;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (generation !== watchGeneration) return;
+      fn();
+    }, delay);
+  }
+
+  function resumeActiveRun() {
     if (mode !== 'book' || streaming) return;
+    const generation = ++watchGeneration;
+    clearRetryTimer();
     let attached = false;
-    let controller: AbortController | null = null;
-    controller = api.watchChat(
-      slug,
-      () => {
-        if (!attached || !streaming) return;
-        attached = false;
-        recovering = false;
-        reconnecting = false;
-        streaming = false;
-        live = null;
-        abortController = null;
-        pendingUser = '';
-        onResponseDone?.();
-        void loadTranscript();
-      },
-      (err) => {
-        if (attached) chatError = err;
-      },
-      {
-        transcript,
-        onTranscript: applyTranscript,
-        onLive: applyLive,
-        onActive: () => {
-          if (streaming) {
-            controller?.abort();
+    let attempts = 0;
+
+    const finish = () => {
+      if (generation !== watchGeneration) return;
+      attached = false;
+      recovering = false;
+      reconnecting = false;
+      streaming = false;
+      live = null;
+      abortController = null;
+      pendingUser = '';
+      clearRetryTimer();
+      onResponseDone?.();
+      void loadTranscript();
+    };
+
+    const open = () => {
+      if (generation !== watchGeneration) return;
+      if (streaming && !attached) return;
+      let controller: AbortController | null = null;
+      const wasAttached = attached;
+      controller = api.watchChat(
+        slug,
+        finish,
+        () => {
+          if (generation !== watchGeneration) return;
+          abortController = null;
+          if (!attached) {
+            // Probe failed before seeing an active run: retry silently.
+            if (attempts >= 2) return;
+            scheduleRetry(() => open(), attempts++);
             return;
           }
-          attached = true;
-          recovering = false;
-          reconnecting = false;
-          streaming = true;
-          stickToBottom = true;
-          abortController = controller;
-          requestAnimationFrame(() => {
-            if (chatContainer && stickToBottom) chatContainer.scrollTop = chatContainer.scrollHeight;
-          });
+          reconnecting = true;
+          const attempt = attempts++;
+          scheduleRetry(() => {
+            if (generation !== watchGeneration || !streaming) return;
+            void loadTranscript().finally(() => {
+              if (generation === watchGeneration && streaming) open();
+            });
+          }, attempt);
         },
-        onIdle: () => {},
-      },
-    );
+        {
+          transcript,
+          onTranscript: (merged) => {
+            if (generation !== watchGeneration) return;
+            if (attached) reconnecting = false;
+            applyTranscript(merged);
+          },
+          onLive: (next) => {
+            if (generation !== watchGeneration) return;
+            if (attached) reconnecting = false;
+            applyLive(next);
+          },
+          onActive: () => {
+            if (generation !== watchGeneration) {
+              controller?.abort();
+              return;
+            }
+            if (streaming && !attached) {
+              controller?.abort();
+              return;
+            }
+            attached = true;
+            attempts = 0;
+            recovering = false;
+            reconnecting = false;
+            streaming = true;
+            stickToBottom = true;
+            abortController = controller;
+            requestAnimationFrame(() => {
+              if (chatContainer && stickToBottom) chatContainer.scrollTop = chatContainer.scrollHeight;
+            });
+          },
+          onIdle: wasAttached ? undefined : () => {},
+        },
+      );
+    };
+    open();
   }
 
   async function send(textOverride?: string) {
     const msg = (textOverride ?? input).trim();
     if (!msg || streaming) return;
 
+    const generation = ++watchGeneration;
+    clearRetryTimer();
     chatError = '';
     input = '';
     if (textareaEl) textareaEl.style.height = 'auto';
@@ -331,65 +394,78 @@
     const onTranscript = applyTranscript;
     const onLive = applyLive;
     const onDone = () => {
-      if (recovering) return;
+      if (generation !== watchGeneration || recovering) return;
       streaming = false;
       reconnecting = false;
       live = null;
       pendingUser = '';
       abortController = null;
+      clearRetryTimer();
       onResponseDone?.();
       void loadTranscript();
     };
     const finishRecovery = () => {
-      if (!recovering) return;
+      if (generation !== watchGeneration || !recovering) return;
       recovering = false;
       reconnecting = false;
       streaming = false;
       live = null;
       abortController = null;
       pendingUser = '';
+      chatError = '';
+      clearRetryTimer();
       onResponseDone?.();
       void loadTranscript();
     };
+    let recoverAttempts = 0;
+    const openRecoveryWatch = () => {
+      if (generation !== watchGeneration || !recovering) return;
+      const markConnected = () => {
+        if (generation !== watchGeneration) return;
+        reconnecting = false;
+        chatError = '';
+      };
+      abortController = api.watchChat(
+        slug,
+        finishRecovery,
+        () => {
+          if (generation !== watchGeneration || !recovering) return;
+          abortController = null;
+          reconnecting = true;
+          chatError = '';
+          const attempt = recoverAttempts++;
+          scheduleRetry(() => {
+            if (generation !== watchGeneration || !recovering) return;
+            void loadTranscript().finally(() => {
+              if (generation === watchGeneration && recovering) openRecoveryWatch();
+            });
+          }, attempt);
+        },
+        {
+          transcript,
+          onTranscript: (merged) => { markConnected(); onTranscript(merged); },
+          onLive: (next) => { markConnected(); onLive(next); },
+        },
+      );
+    };
     const recoverStream = async () => {
-      if (mode === 'knowledge' || recovering) return;
+      if (mode === 'knowledge' || recovering || generation !== watchGeneration) return;
       recovering = true;
       reconnecting = true;
       streaming = true;
       live = null;
       chatError = '';
+      recoverAttempts = 0;
+      abortController?.abort();
+      abortController = null;
       try {
-        abortController?.abort();
-        abortController = null;
         await loadTranscript();
-        if (!recovering) return;
-        let connected = false;
-        const markConnected = () => {
-          if (connected) return;
-          connected = true;
-          reconnecting = false;
-        };
-        abortController = api.watchChat(
-          slug,
-          finishRecovery,
-          (err) => { chatError = err; },
-          {
-            transcript,
-            onTranscript: (merged) => { markConnected(); onTranscript(merged); },
-            onLive: (next) => { markConnected(); onLive(next); },
-          },
-        );
-      } catch (err: any) {
-        chatError = err?.message || 'Network error';
-        recovering = false;
-        reconnecting = false;
-        streaming = false;
-        live = null;
-        abortController = null;
-        void loadTranscript();
-      }
+      } catch {}
+      if (generation !== watchGeneration || !recovering) return;
+      openRecoveryWatch();
     };
     const onError = (err: string, recoverable?: boolean) => {
+      if (generation !== watchGeneration) return;
       if (mode === 'book' && recoverable) {
         void recoverStream();
         return;
@@ -438,14 +514,16 @@
 
   async function stop() {
     if (!streaming) return;
+    watchGeneration++;
+    clearRetryTimer();
+    abortController?.abort();
+    abortController = null;
     try {
       if (mode === 'knowledge') {
         if (currentSessionId) await api.abortKnowledgeChat(currentSessionId).catch(() => {});
       } else {
         await api.abortChat(slug);
       }
-      abortController?.abort();
-      abortController = null;
       recovering = false;
       reconnecting = false;
       streaming = false;
@@ -477,6 +555,8 @@
 
   async function startNewSession() {
     try {
+      watchGeneration++;
+      clearRetryTimer();
       abortController?.abort();
       abortController = null;
       recovering = false;
