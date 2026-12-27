@@ -77,6 +77,7 @@
   );
 
   let entries = $derived.by(() => (view?.items ?? []).filter((item) => item.kind === 'entry') as any[]);
+  let lastEntryId = $derived.by(() => (entries.length ? entries[entries.length - 1].entry.id : 0));
   let hasMessages = $derived(entries.some((item: any) => item.entry.kind === 'pi.user' || item.entry.kind === 'pi.assistant'));
   let results = $derived.by(() => {
     const map = new Map<string, any>();
@@ -698,7 +699,7 @@
   {:else if entry.kind === 'pi.assistant'}
     <div class="msg-assistant">
       {@render assistantBlocks(assistantBlocksOf(entry), false)}
-      {#if entry.model?.[0]?.errorMessage}
+      {#if entry.model?.[0]?.errorMessage && entry.id === lastEntryId}
         <div class="notice error">⚠ {entry.model[0].errorMessage}</div>
       {/if}
       {#if assistantText(entry)}

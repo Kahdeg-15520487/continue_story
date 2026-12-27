@@ -207,7 +207,12 @@
     try {
       const models = selectedModelIds.map((id) => {
         const found = discovered.find((model) => model.id === id);
-        return { id, name: found?.name };
+        return {
+          id,
+          name: found?.name,
+          ...(found?.contextWindow ? { contextWindow: found.contextWindow } : {}),
+          ...(found?.maxTokens ? { maxTokens: found.maxTokens } : {}),
+        };
       });
 
       await api.saveLlmProvider({

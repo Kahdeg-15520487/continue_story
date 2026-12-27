@@ -531,7 +531,7 @@ export const api = {
     baseUrl?: string;
     api?: string;
     apiKey?: string;
-    models?: Array<{ id: string; name?: string }>;
+    models?: Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>;
   }) =>
     request<{ provider: any }>('/settings/llm/providers', {
       method: 'POST',

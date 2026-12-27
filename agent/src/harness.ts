@@ -60,7 +60,9 @@ function liveSettings() {
       return { maxRetries: 2 };
     },
     get compaction() {
-      return { enabled: true, reserveTokens: 16_384 };
+      // Sized so a 64k-context model compacts well before the gateway rejects:
+      // blocking at ~41k tokens, background from ~33k, keeping the recent 16k.
+      return { enabled: true, reserveTokens: 24_576, keepRecentTokens: 16_000, backgroundTokens: 8_192 };
     },
   };
 }

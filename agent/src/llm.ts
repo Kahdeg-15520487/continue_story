@@ -18,6 +18,13 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 export type EncryptedKey = { v: 1; iv: string; tag: string; ct: string };
 export type ProviderKind = "deepseek" | "openai" | "anthropic" | "google" | "openrouter" | "custom";
 
+export type SelectedModel = {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+};
+
 export type ProviderEntry = {
   id: string;
   name?: string;
@@ -26,7 +33,7 @@ export type ProviderEntry = {
   api?: string;
   keyEnc?: EncryptedKey;
   keyLast4?: string;
-  models?: Array<{ id: string; name?: string }>;
+  models?: SelectedModel[];
   enabled?: boolean;
 };
 
@@ -44,7 +51,7 @@ export type ProviderInput = {
   baseUrl?: string;
   api?: string;
   apiKey?: string;
-  models?: Array<{ id: string; name?: string }>;
+  models?: SelectedModel[];
 };
 
 // ── Constants ───────────────────────────────────────────────────────
@@ -183,7 +190,16 @@ function normalize(raw: any): LlmConfig {
         api: value.api,
         keyEnc: value.keyEnc,
         keyLast4: value.keyLast4,
-        models: Array.isArray(value.models) ? value.models : undefined,
+        models: Array.isArray(value.models)
+          ? value.models
+              .filter((model: any) => model && typeof model.id === "string")
+              .map((model: any) => ({
+                id: model.id,
+                ...(typeof model.name === "string" ? { name: model.name } : {}),
+                ...(Number(model.contextWindow) > 0 ? { contextWindow: Number(model.contextWindow) } : {}),
+                ...(Number(model.maxTokens) > 0 ? { maxTokens: Number(model.maxTokens) } : {}),
+              }))
+          : undefined,
         enabled: value.enabled !== false,
       };
     }
@@ -277,7 +293,12 @@ function staticAuth(key: string | undefined) {
   };
 }
 
-function customModel(entry: ProviderEntry, model: { id: string; name?: string }, api: string) {
+const DEFAULT_CUSTOM_CONTEXT = 65_536;
+const DEFAULT_CUSTOM_MAX_TOKENS = 8_192;
+
+function customModel(entry: ProviderEntry, model: SelectedModel, api: string) {
+  const contextWindow = model.contextWindow && model.contextWindow > 0 ? model.contextWindow : DEFAULT_CUSTOM_CONTEXT;
+  const requestedMax = model.maxTokens && model.maxTokens > 0 ? model.maxTokens : DEFAULT_CUSTOM_MAX_TOKENS;
   return {
     id: model.id,
     name: model.name ?? model.id,
@@ -287,8 +308,8 @@ function customModel(entry: ProviderEntry, model: { id: string; name?: string },
     reasoning: false,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 128_000,
-    maxTokens: 8_192,
+    contextWindow,
+    maxTokens: Math.min(requestedMax, contextWindow),
   } as any;
 }
 
@@ -574,6 +595,43 @@ export async function discoverModels(input: {
 
   if (unique.length === 0) throw new Error("Provider returned no models");
   return { models: unique, source: "api" };
+}
+
+/**
+ * Fill missing contextWindow/maxTokens metadata for already-selected custom
+ * models from the provider's /models endpoint. Older configs only stored
+ * id/name, which made custom models fall back to a context window larger than
+ * the server actually allows.
+ */
+export async function refreshModelMetadata(): Promise<void> {
+  const config = loadConfig();
+  let changed = false;
+  for (const entry of Object.values(config.providers)) {
+    if (entry.enabled === false || !entry.models || entry.models.length === 0) continue;
+    if (entry.kind !== "custom" && !entry.baseUrl) continue;
+    if (!resolveKey(entry) || !entry.baseUrl) continue;
+    let discovered: DiscoveredModel[];
+    try {
+      discovered = (await discoverModels({ id: entry.id })).models;
+    } catch {
+      continue;
+    }
+    const byId = new Map(discovered.map((model) => [model.id, model]));
+    for (const model of entry.models) {
+      const found = byId.get(model.id);
+      if (!found) continue;
+      if (found.contextWindow && model.contextWindow !== found.contextWindow) {
+        model.contextWindow = found.contextWindow;
+        changed = true;
+      }
+      if (found.maxTokens && model.maxTokens !== found.maxTokens) {
+        model.maxTokens = found.maxTokens;
+        changed = true;
+      }
+    }
+    if (changed) refreshProvider(entry);
+  }
+  if (changed) saveConfig(config);
 }
 
 export async function testProvider(id: string) {

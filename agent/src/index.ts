@@ -2,9 +2,11 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openHarness } from "./harness.js";
 import { startServer } from "./server.js";
 import { PORT } from "./config.js";
+import { refreshModelMetadata } from "./llm.js";
 
 const harness = await openHarness();
 const server = startServer(harness);
+void refreshModelMetadata();
 
 console.log(`[agent] durable harness open, server on :${PORT}`);
 
