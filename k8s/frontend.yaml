@@ -25,7 +25,7 @@ spec:
         runAsGroup: 1000
       containers:
         - name: frontend
-          image: ghcr.io/kahdeg-15520487/story-engine-frontend:b1e667f
+          image: ghcr.io/kahdeg-15520487/story-engine-frontend:fe41346
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
