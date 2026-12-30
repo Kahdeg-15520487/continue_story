@@ -13,6 +13,8 @@ kind: HTTPRoute
 metadata:
   name: continue-story
   namespace: continue-story
+  annotations:
+    kh.migrated-from: continue-story (IngressRoute)
 spec:
   parentRefs:
     - name: traefik
