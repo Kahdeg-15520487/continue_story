@@ -1,4 +1,4 @@
-# cs.minhnguyenle.work — Gateway API HTTPRoute (migrated from IngressRoute 2026-12-12)
+# story.minhnguyenle.net — Gateway API HTTPRoute (migrated from IngressRoute 2026-12-12)
 #   /api/*  → api:5000 (SSE chat, uploads, CRUD)
 #   /*      → frontend:3000 (SvelteKit node server)
 #
@@ -20,7 +20,7 @@ spec:
       sectionName: websecure
       kind: Gateway
   hostnames:
-    - cs.minhnguyenle.work
+    - story.minhnguyenle.net
   rules:
     - matches:
         - path:

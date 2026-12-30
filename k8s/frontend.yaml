@@ -33,7 +33,7 @@ spec:
             - name: PORT
               value: "3000"
             - name: ORIGIN
-              value: "https://cs.minhnguyenle.work"
+              value: "https://story.minhnguyenle.net"
           livenessProbe:
             httpGet:
               path: /

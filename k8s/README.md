@@ -30,7 +30,7 @@ kubectl create secret generic agent-keys -n continue-story \
 
 ## SSO / Authelia
 
-`cs.minhnguyenle.work` is registered in the Authelia config (k3s_lab →
+`story.minhnguyenle.net` is registered in the Authelia config (k3s_lab →
 `authelia/configuration.yml`): one_factor policy + a session cookie entry for
 the `.work` domain (authelia_url `https://auth.minhnguyenle.work`, which is the
 same Authelia instance behind the `auth.minhnguyenle.net` IngressRoute).
@@ -56,7 +56,7 @@ kubectl rollout restart deployment authelia -n authelia
 | configmap-searxng.yaml | /etc/searxng/settings.yml |
 | configmap-skills.yaml | /skills/lore-extraction (mirrors compose mount) |
 | middleware.yaml | Authelia forward-auth + strip-auth |
-| ingressroute.yaml | cs.minhnguyenle.work → /api → api, /* → frontend |
+| httproute.yaml | story.minhnguyenle.net → /api → api, /* → frontend |
 
 ## Constraints
 
